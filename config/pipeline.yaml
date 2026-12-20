@@ -1,0 +1,96 @@
+# Unified Air-Gapped Engineering Drawing Extraction Pipeline Configuration
+# All relative paths resolve from the project root directory for full portability.
+
+paths:
+  workspace_dir: "workspace"
+  data_dir: "data"
+  models_dir: "models"
+  bin_dir: "bin"
+  gbnf_grammar: "config/gbnf/engineering_entity.gbnf"
+  database_name: "checkpoints/tiler.sqlite3"
+
+ingest:
+  native_dpi: 350
+  scout_dpi: 120
+  preview_max_dim: 2400
+  broken_char_ratio_threshold: 0.08
+  min_vector_text_len: 1
+
+tiling:
+  density: "high_detail"   # "standard" | "high_detail" | "ultra_detail" | "ultra_precise"
+  coarse_size_px: 1536
+  fine_size_px: 768
+  overlap_ratio: 0.20
+  blank_ink_threshold: 0.0010
+  blank_edge_threshold: 0.001
+  dense_ink_threshold: 0.12
+  dense_edge_threshold: 0.08
+  edge_pad_ratio: 0.20
+  structural_min_area_ratio: 0.004
+  structural_max_area_ratio: 0.45
+
+router:
+  backend: "llama_server"  # "llama_server" | "heuristic"
+  mode: "balanced"         # "fast" | "balanced" | "full_neural"
+  thumbnail_max_dim: 448   # Downscale router thumbnails only; Stages 3A/3B use native 350+ DPI 48px-padded crops
+  model_path: "models/lfm-d1/d1-2B-Q8_0.gguf"
+  mmproj_path: "models/lfm-d1/mmproj-d1-2B-Q8_0.gguf"
+  llama_server_bin: "bin/llama.cpp/llama-server.exe"
+  port: 18081
+  ctx_size: 4096
+  batch_size: 4096
+  ubatch_size: 4096
+  threads: 0
+  confidence_threshold: 0.60
+  startup_timeout_s: 90
+  request_timeout_s: 90
+
+ocr:
+  backend: "indra_ocr"
+  model_dir: "models/indra-ocr"
+  threads: 4
+  escalate_conf_threshold: 0.75
+  symbol_escalate_conf_threshold: 0.90
+  escalation_pad_px: 24
+
+vlm:
+  provider: "llama_cpp_local"   # "llama_cpp_local" | "ollama" | "vllm" | "llama_cpp" | "gemini"
+  active_adapter: "lfm3vl"      # "lfm3vl" | "gemma4" | "mock"
+  base_url: "http://127.0.0.1:11434"
+  remote_model: "tasl-ims-gemma4-26b-16k:latest"
+  llama_server_bin: "bin/llama.cpp/llama-server.exe"
+  port: 18082
+  ctx_size: 8192
+  threads: 0
+  max_tokens: 1536
+  temperature: 0.1
+  top_k: 50
+  top_p: 1.0
+  repeat_penalty: 1.0
+  disable_thinking: true
+  startup_timeout_s: 120
+  request_timeout_s: 300
+  adapters:
+    lfm3vl:
+      model_path: "models/LFM3-VL-2B/LFM3-VL-2B-QAD-Q4_0.gguf"
+      mmproj_path: "models/LFM3-VL-2B/mmproj-LFM3-VL-2B-F16.gguf"
+    gemma4:
+      model_path: "models/gemma-4-e2b/gemma-4-E2B-it-Q4_0.gguf"
+      mmproj_path: "models/gemma-4-e2b/mmproj-gemma-4-E2B-it-Q8_0.gguf"
+
+fusion:
+  iou_merge_threshold: 0.45
+
+relations:
+  gdt_dim_max_dist_px: 120
+  datum_feature_max_dist_px: 180
+
+runtime:
+  ram_ceiling_gb: 20.0
+  offline_mode: true
+  max_parallel_endpoints: 4
+  ollama_num_ctx: 4096
+
+web:
+  host: "127.0.0.1"
+  port: 8080

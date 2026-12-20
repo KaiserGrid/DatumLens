@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block head %}
+<meta name="robots" content="noindex, nofollow" />
+{% endblock %}
+{% block title %}EngPipe — Admin Runtime Vault{% endblock %}
+
+{% block header_title %}Operator Runtime &amp; Endpoint Vault{% endblock %}
+{% block header_subtitle %}Schema {{ schema_version }} • Cache Epoch {{ cache_epoch }}{% endblock %}
+
+{% block header_actions %}
+  <button id="adminLogoutBtn" class="pill" type="button" style="border-color: var(--c-rose); color: var(--c-rose);">Sign Out</button>
+{% endblock %}
+
+{% block content %}
+<section class="glass-card">
+  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+    <h2 style="margin:0; font-size:1.05rem;">Host Telemetry &amp; Memory Guard</h2>
+    <span class="badge pass">Authenticated</span>
+  </div>
+  <div class="stat-row">
+    <div class="stat-box"><div class="k">Win32 Commit Free</div><div class="v">{{ commit_mb }} MB</div></div>
+    <div class="stat-box"><div class="k">Physical RAM Free</div><div class="v">{{ phys_mb }} MB</div></div>
+    <div class="stat-box"><div class="k">Active Density</div><div class="v">{{ current_density }}</div></div>
+    <div class="stat-box"><div class="k">Schema Version</div><div class="v" style="font-size:0.82rem;">{{ schema_version }}</div></div>
+  </div>
+</section>
+
+<section class="glass-card">
+  <h2 style="margin:0 0 10px 0; font-size:1.05rem;">Runtime Pipeline Settings</h2>
+  <form id="adminSettingsForm">
+    <div class="field-row">
+      <div class="field-group">
+        <label for="stProvider">Default Provider</label>
+        <select id="stProvider" name="default_provider">
+          {% set dp = settings.get('default_provider', 'llama_cpp_local') %}
+          <option value="llama_cpp_local" {{ 'selected' if dp == 'llama_cpp_local' else '' }}>llama_cpp_local (Bundled Offline)</option>
+          <option value="ollama" {{ 'selected' if dp == 'ollama' else '' }}>ollama</option>
+          <option value="vllm" {{ 'selected' if dp == 'vllm' else '' }}>vllm (OpenAI-Compatible)</option>
+          <option value="gemini" {{ 'selected' if dp == 'gemini' else '' }}>gemini</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="stDensity">Default Density</label>
+        <select id="stDensity" name="default_density">
+          {% set dd = settings.get('default_density', current_density) %}
+          {% for d in densities %}
+          <option value="{{ d }}" {{ 'selected' if d == dd else '' }}>{{ d }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="stOllamaUrl">Ollama Base URL</label>
+        <input id="stOllamaUrl" name="ollama_url" type="text" value="{{ settings.get('ollama_url', 'http://127.0.0.1:11434') }}" />
+      </div>
+    </div>
+    <div class="field-row" style="margin-top:8px;">
+      <div class="field-group">
+        <label for="stVllmUrl">vLLM Base URL</label>
+        <input id="stVllmUrl" name="vllm_url" type="text" value="{{ settings.get('vllm_url', 'http://127.0.0.1:8000') }}" />
+      </div>
+      <div class="field-group">
+        <label for="stGeminiKey">Gemini API Key (leave blank to keep existing)</label>
+        <input id="stGeminiKey" name="gemini_api_key" type="password" placeholder="{{ 'Configured (hidden)' if settings.get('gemini_api_key') else 'Not set' }}" />
+      </div>
+    </div>
+    <div class="pill-group" style="margin-top:12px;">
+      <button class="pill primary" type="submit">Save Runtime Settings</button>
+      <span id="settingsStatus" style="font-size:0.80rem; color:var(--c-emerald);"></span>
+    </div>
+  </form>
+</section>
+
+<section class="glass-card">
+  <h2 style="margin:0 0 10px 0; font-size:1.05rem;">Registered VLM Endpoints &amp; Live Probes</h2>
+  <form id="addEndpointForm" style="margin-bottom:12px;">
+    <div class="field-row">
+      <div class="field-group">
+        <label for="epLabel">Label</label>
+        <input id="epLabel" name="label" type="text" placeholder="GPU-Workstation" required />
+      </div>
+      <div class="field-group">
+        <label for="epProvider">Provider</label>
+        <select id="epProvider" name="provider">
+          <option value="ollama">ollama</option>
+          <option value="vllm">vllm</option>
+          <option value="llama_cpp">llama_cpp</option>
+          <option value="gemini">gemini</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="epBaseUrl">Base URL</label>
+        <input id="epBaseUrl" name="base_url" type="text" placeholder="http://127.0.0.1:11434" required />
+      </div>
+      <div class="field-group">
+        <label for="epApiKey">API Key (Optional)</label>
+        <input id="epApiKey" name="api_key" type="password" placeholder="sk-..." />
+      </div>
+    </div>
+    <div class="pill-group" style="margin-top:10px;">
+      <button class="pill cyan" type="submit">+ Register Endpoint</button>
+      <span id="epAddMsg" style="font-size:0.80rem;"></span>
+    </div>
+  </form>
+
+  <div id="endpointsList">
+    {% if endpoints %}
+      {% for ep in endpoints %}
+      <div class="stat-box" style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px;">
+        <div>
+          <strong>{{ ep.label }}</strong> • <span class="badge">{{ ep.provider }}</span>
+          <div style="font-size:0.78rem; color:var(--text-secondary);">{{ ep.base_url }}</div>
+        </div>
+        <div class="pill-group">
+          <button class="pill probe-ep-btn" type="button" data-provider="{{ ep.provider }}" data-url="{{ ep.base_url }}">Probe</button>
+          <button class="pill del-ep-btn" type="button" data-id="{{ ep.endpoint_id }}" style="border-color: var(--c-rose); color: var(--c-rose);">Remove</button>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="font-size:0.82rem; color:var(--text-muted);">No external endpoints registered; running on bundled local llama.cpp by default.</p>
+    {% endif %}
+  </div>
+  <pre id="probeOutput" style="display:none; margin-top:10px; padding:10px; border-radius:10px; background:var(--glass-card); font-size:0.76rem; overflow:auto;"></pre>
+</section>
+
+<section class="glass-card">
+  <h2 style="margin:0 0 10px 0; font-size:1.05rem;">VLM Vision Smoke Test &amp; Password Rotation</h2>
+  <form id="smokeTestForm" style="margin-bottom:16px;">
+    <div class="field-row">
+      <div class="field-group">
+        <label for="testProvider">Provider</label>
+        <select id="testProvider" name="provider">
+          <option value="llama_cpp_local">llama_cpp_local</option>
+          <option value="ollama">ollama</option>
+          <option value="vllm">vllm</option>
+          <option value="gemini">gemini</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="testModel">Model / Adapter</label>
+        <input id="testModel" name="model" type="text" value="lfm3vl" />
+      </div>
+      <div class="field-group">
+        <label for="testUrl">Base URL</label>
+        <input id="testUrl" name="base_url" type="text" value="http://127.0.0.1:8082" />
+      </div>
+    </div>
+    <div class="pill-group" style="margin-top:10px;">
+      <button class="pill emerald" type="submit">Run 48×48 White Patch Smoke Test</button>
+      <span id="smokeStatus" style="font-size:0.80rem;"></span>
+    </div>
+  </form>
+
+  <form id="rotatePwForm" style="border-top:1px solid var(--glass-border); padding-top:12px;">
+    <div class="field-row">
+      <div class="field-group">
+        <label for="newAdminPw">Rotate Admin Password (min 8 chars)</label>
+        <input id="newAdminPw" name="new_password" type="password" minlength="8" required />
+      </div>
+    </div>
+    <div class="pill-group" style="margin-top:10px;">
+      <button class="pill" type="submit">Update Admin Password</button>
+      <span id="pwRotateStatus" style="font-size:0.80rem;"></span>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const logoutBtn = document.getElementById("adminLogoutBtn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async () => {
+        await fetch("/api/v1/admin/auth/logout", { method: "POST" });
+        window.location.reload();
+      });
+    }
+
+    const stForm = document.getElementById("adminSettingsForm");
+    if (stForm) {
+      stForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(stForm);
+        const payload = {};
+        for (const [k, v] of fd.entries()) {
+          if (k === "gemini_api_key" && !v) continue;
+          payload[k] = v;
+        }
+        const resp = await fetch("/api/v1/admin/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        document.getElementById("settingsStatus").textContent = resp.ok ? "Settings saved." : "Save failed.";
+      });
+    }
+
+    const epForm = document.getElementById("addEndpointForm");
+    if (epForm) {
+      epForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(epForm);
+        const resp = await fetch("/api/v1/endpoints", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(Object.fromEntries(fd.entries())),
+        });
+        if (resp.ok) window.location.reload();
+        else document.getElementById("epAddMsg").textContent = "Failed to register endpoint.";
+      });
+    }
+
+    document.querySelectorAll(".probe-ep-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const out = document.getElementById("probeOutput");
+        out.style.display = "block";
+        out.textContent = "Probing...";
+        const resp = await fetch("/api/v1/probe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: btn.dataset.provider, base_url: btn.dataset.url }),
+        });
+        out.textContent = JSON.stringify(await resp.json(), null, 2);
+      });
+    });
+
+    document.querySelectorAll(".del-ep-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const resp = await fetch(`/api/v1/endpoints/${encodeURIComponent(btn.dataset.id)}`, { method: "DELETE" });
+        if (resp.ok) window.location.reload();
+      });
+    });
+
+    const smokeForm = document.getElementById("smokeTestForm");
+    if (smokeForm) {
+      smokeForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const s = document.getElementById("smokeStatus");
+        s.textContent = "Testing...";
+        const fd = new FormData(smokeForm);
+        const resp = await fetch("/api/v1/admin/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(Object.fromEntries(fd.entries())),
+        });
+        const data = await resp.json().catch(() => ({}));
+        s.textContent = JSON.stringify(data);
+      });
+    }
+
+    const pwForm = document.getElementById("rotatePwForm");
+    if (pwForm) {
+      pwForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const resp = await fetch("/api/v1/admin/auth/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ new_password: document.getElementById("newAdminPw").value }),
+        });
+        document.getElementById("pwRotateStatus").textContent = resp.ok ? "Password updated." : "Failed to update password.";
+      });
+    }
+  })();
+</script>
+{% endblock %}

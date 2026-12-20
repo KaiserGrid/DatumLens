@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}EngPipe — Package Dashboard{% endblock %}
+
+{% block content %}
+<section class="glass-card">
+  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+    <h2 style="margin:0; font-size:1.05rem;">Process New Drawing Package (Offline Local Run)</h2>
+    <span id="queueOverviewBadge" class="badge">
+      {{ queue_overview.active_lanes }}/{{ queue_overview.max_parallel_endpoints }} Endpoint Lanes Active
+    </span>
+  </div>
+  <form id="uploadPipelineForm" action="{{ url_for('viewfinder.upload_and_run') }}" method="post" enctype="multipart/form-data">
+    <div class="pill-group" style="gap:10px;">
+      <input type="text" name="package_id" placeholder="Package ID (e.g. Flange)" required
+             style="padding:8px 14px; border-radius:999px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-primary); min-width:190px;" />
+      <input type="file" name="files" multiple accept=".pdf,.dxf,.png,.tif,.tiff,.jpg,.jpeg" required
+             style="font-size:0.80rem; color:var(--text-secondary);" />
+
+      <select id="pageScopeSelect" name="page_scope"
+              style="padding:8px 12px; border-radius:999px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-primary); font-size:0.79rem;">
+        <option value="all" selected>Entire Document (All Pages)</option>
+        <option value="custom">Specific Pages / Range</option>
+      </select>
+
+      <input id="pageRangeInput" type="text" name="page_range" placeholder="e.g. 1-3, 5" disabled
+             style="padding:8px 12px; border-radius:999px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-primary); width:130px; opacity:0.55;" />
+
+      <select name="mode" title="Pipeline Routing Mode"
+              style="padding:8px 12px; border-radius:999px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-primary); font-size:0.79rem;">
+        <option value="balanced" selected>Balanced (Vector Bypass + 448px D1)</option>
+        <option value="fast">Fast (Deterministic + Vector Bypass)</option>
+        <option value="full_neural">Full Neural (448px D1 All Active)</option>
+      </select>
+
+      <select name="density" title="Tiling Density Preset"
+              style="padding:8px 12px; border-radius:999px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-primary); font-size:0.79rem;">
+        {% for d in densities %}
+        <option value="{{ d }}" {{ 'selected' if d == default_density else '' }}>Density: {{ d|capitalize }}</option>
+        {% endfor %}
+      </select>
+
+      <select name="endpoint_id" title="VLM Execution Endpoint"
+              style="padding:8px 12px; border-radius:999px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-primary); font-size:0.79rem;">
+        <option value="local" selected>Local Bundled (llama.cpp)</option>
+        {% for ep in endpoints %}
+        <option value="{{ ep.endpoint_id }}">{{ ep.label }} ({{ ep.provider }})</option>
+        {% endfor %}
+      </select>
+
+      <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.78rem; color:var(--text-secondary); cursor:pointer;">
+        <input type="checkbox" name="resume" value="true" checked />
+        Reuse cache
+      </label>
+
+      <button id="submitUploadBtn" class="pill primary" type="submit">Ingest &amp; Run Pipeline</button>
+    </div>
+  </form>
+</section>
+
+{% set first_job = (active_jobs[0] if active_jobs else None) %}
+<section id="liveJobCard"
+         class="glass-card job-card"
+         data-initial-job-id="{{ focus_job_id or (first_job.job_id if first_job else '') }}"
+         style="display:{{ 'block' if (focus_job_id or first_job) else 'none' }};">
+  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+    <div>
+      <h2 id="jobTitle" style="margin:0 0 2px 0; font-size:1.04rem;">Processing Package</h2>
+      <div id="jobMessage" style="font-size:0.82rem; color:var(--text-secondary);">Initializing pipeline...</div>
+    </div>
+    <div class="pill-group">
+      <span id="jobStatusBadge" class="badge live">RUNNING</span>
+      <button id="jobCancelBtn" class="pill" type="button"
+              style="display:none; border-color: var(--c-rose); color: var(--c-rose);">✕ Cancel</button>
+      <a id="jobOpenViewfinderBtn" class="pill primary" style="display:none;" href="#">Open Viewfinder →</a>
+    </div>
+  </div>
+
+  <div class="stage-stepper" id="stageStepper">
+    <span class="stage-pill" data-stage="STAGE_0"><i class="pulse-dot"></i>Stage 0 • Ingest</span>
+    <span class="stage-pill" data-stage="STAGE_1"><i class="pulse-dot"></i>Stage 1 • Adaptive Tiling</span>
+    <span class="stage-pill" data-stage="STAGE_2"><i class="pulse-dot"></i>Stage 2 • LFM D1 Router</span>
+    <span class="stage-pill" data-stage="STAGE_3A"><i class="pulse-dot"></i>Stage 3A • indra-ocr</span>
+    <span class="stage-pill" data-stage="STAGE_3B"><i class="pulse-dot"></i>Stage 3B • LFM 3VL</span>
+    <span class="stage-pill" data-stage="STAGE_4_6"><i class="pulse-dot"></i>Stages 4–6 • Graph &amp; Excel</span>
+  </div>
+
+  <div class="progress-track">
+    <div class="progress-fill" id="jobProgressFill"></div>
+  </div>
+
+  <div class="telemetry-grid">
+    <div class="stat-box"><div class="k">Current File / Sheet</div><div class="v" id="telFile" style="font-size:0.83rem;">—</div></div>
+    <div class="stat-box"><div class="k">Current Stage Step</div><div class="v" id="telStage" style="font-size:0.83rem;">—</div></div>
+    <div class="stat-box"><div class="k">Tiles Identified</div><div class="v" id="telTiles" style="font-size:0.83rem;">—</div></div>
+    <div class="stat-box"><div class="k">Active Tile</div><div class="v" id="telTileCur" style="font-size:0.83rem;">—</div></div>
+    <div class="stat-box"><div class="k">Entities Extracted</div><div class="v" id="telEntities">0</div></div>
+    <div class="stat-box"><div class="k">Peak RSS Memory</div><div class="v" id="telRam">—</div></div>
+    <div class="stat-box"><div class="k">Elapsed</div><div class="v" id="telElapsed">0s</div></div>
+    <div class="stat-box"><div class="k">Est. Remaining (ETA)</div><div class="v" id="telEta">Calculating...</div></div>
+  </div>
+
+  <div class="log-console" id="jobLogBox"></div>
+</section>
+
+<section class="pkg-grid" id="packageGrid">
+  {% if packages %}
+    {% for pkg in packages %}
+    <article class="glass-card" data-pkg-card="{{ pkg.package_id }}">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3 style="margin:0; font-size:1.02rem;">{{ pkg.package_id }}</h3>
+        <span class="badge {{ 'pass' if pkg.status == 'PASS' else ('err' if pkg.status == 'PAUSED' else 'warn') }}">
+          {{ pkg.status }}{% if pkg.status in ('PASS', 'NEEDS_REVIEW') %} • {{ pkg.pass_rate }}%{% endif %}
+        </span>
+      </div>
+      <div class="stat-row">
+        <div class="stat-box"><div class="k">Sheets</div><div class="v">{{ pkg.sheets|length }}</div></div>
+        <div class="stat-box"><div class="k">Entities</div><div class="v">{{ pkg.entity_count }}</div></div>
+        <div class="stat-box"><div class="k">Relations</div><div class="v">{{ pkg.relation_count }}</div></div>
+        <div class="stat-box"><div class="k">Cached Tiles</div><div class="v">{{ pkg.tiles_cached }}</div></div>
+      </div>
+
+      {% if pkg.sheets %}
+      <div class="pill-group" style="margin-bottom:12px;">
+        {% for s in pkg.sheets %}
+          <a class="pill" href="{{ url_for('viewfinder.sheet_viewfinder', package_id=pkg.package_id, sheet_id=s.sheet_id) }}">
+            Sheet {{ s.sheet_number }}{% if s.revision %} ({{ s.revision }}){% endif %}
+          </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="pill-group">
+        {% if pkg.sheets %}
+        <a class="pill primary" href="{{ url_for('viewfinder.sheet_viewfinder', package_id=pkg.package_id, sheet_id=pkg.sheets[0].sheet_id) }}">
+          Open Viewfinder
+        </a>
+        <a class="pill emerald" href="{{ url_for('viewfinder.download_excel', package_id=pkg.package_id) }}">
+          ⬇ Excel
+        </a>
+        {% if pkg.has_mfg %}
+        <a class="pill cyan" href="{{ url_for('viewfinder.download_fai_excel', package_id=pkg.package_id) }}">
+          ⬇ AS9100D FAI
+        </a>
+        <a class="pill" href="{{ url_for('viewfinder.download_ballooned_pdf', package_id=pkg.package_id) }}">
+          Ballooned PDF
+        </a>
+        <a class="pill" href="{{ url_for('viewfinder.download_as9102_csv', package_id=pkg.package_id) }}">
+          AS9102 CSV
+        </a>
+        <a class="pill" href="{{ url_for('viewfinder.download_cmm_csv', package_id=pkg.package_id) }}">
+          CMM CSV
+        </a>
+        <a class="pill" target="_blank" href="{{ url_for('viewfinder.download_html_report', package_id=pkg.package_id) }}">
+          HTML Report
+        </a>
+        {% endif %}
+        {% endif %}
+        {% if pkg.has_cache %}
+        <button class="pill cyan resume-pkg-btn" type="button"
+                data-pkg="{{ pkg.package_id }}"
+                data-pages="{{ pkg.page_spec }}"
+                data-mode="{{ pkg.mode }}">
+          ▶ Resume
+        </button>
+        {% endif %}
+        <button class="pill delete-pkg-btn" type="button"
+                style="border-color: var(--c-rose); color: var(--c-rose);"
+                data-pkg="{{ pkg.package_id }}">
+          Delete
+        </button>
+        {% if pkg.open_flags > 0 %}
+        <span class="badge err">{{ pkg.open_flags }} Flag(s)</span>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  {% else %}
+    <article class="glass-card">
+      <h3 style="margin:0 0 6px 0;">No packages processed yet</h3>
+      <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">
+        Upload a PDF/DXF/PNG drawing package above, or run <code>engpipe.bat run &lt;input_dir&gt; &lt;package_id&gt;</code> from the CLI.
+      </p>
+    </article>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

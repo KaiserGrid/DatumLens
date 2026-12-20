@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}{{ package.package_id }} — Sheet {{ sheet.sheet_number }} Viewfinder{% endblock %}
+
+{% block header_title %}{{ package.package_id }} • Sheet {{ sheet.sheet_number }}{% endblock %}
+{% block header_subtitle %}
+  {% if sheet.part_number %}Part {{ sheet.part_number }}{% else %}{{ sheet.sheet_id }}{% endif %}
+  {% if sheet.revision %} • Rev {{ sheet.revision }}{% endif %}
+  • {{ sheet.width_px }}×{{ sheet.height_px }} px @ {{ sheet.dpi }} DPI
+{% endblock %}
+
+{% block header_actions %}
+  {% for s in sheets %}
+    <a class="pill {{ 'active' if s.sheet_id == sheet.sheet_id else '' }}"
+       href="{{ url_for('viewfinder.sheet_viewfinder', package_id=package.package_id, sheet_id=s.sheet_id) }}">
+      Sh {{ s.sheet_number }}
+    </a>
+  {% endfor %}
+  <a class="pill emerald" href="{{ url_for('viewfinder.download_excel', package_id=package.package_id) }}">
+    ⬇ Download Excel
+  </a>
+  <a class="pill cyan" href="{{ url_for('viewfinder.download_fai_excel', package_id=package.package_id) }}">
+    ⬇ AS9100D FAI
+  </a>
+  <a class="pill" href="{{ url_for('viewfinder.download_ballooned_pdf', package_id=package.package_id) }}">
+    Ballooned PDF
+  </a>
+  <button class="pill" id="renumberBtn" type="button" title="Finalize & Lock Balloon Sequence 1..N">Renumber 1..N</button>
+  <button class="pill" id="evalBtn" type="button" title="Run Package Quality Evaluation">Eval</button>
+{% endblock %}
+
+{% block content %}
+<div class="viewfinder-layout"
+     id="viewfinderRoot"
+     data-package-id="{{ package.package_id }}"
+     data-sheet-id="{{ sheet.sheet_id }}"
+     data-sheet-width="{{ sheet.width_px }}"
+     data-sheet-height="{{ sheet.height_px }}"
+     data-graph-url="{{ url_for('viewfinder.api_sheet_graph', package_id=package.package_id, sheet_id=sheet.sheet_id) }}">
+
+  <section class="glass-card canvas-shell">
+    <div class="canvas-toolbar">
+      <div class="pill-group" id="filterPills">
+        <button class="pill active" data-type="GD&T" type="button">GD&amp;T</button>
+        <button class="pill active" data-type="DIMENSION" type="button">Dimensions</button>
+        <button class="pill active" data-type="DATUM" type="button">Datums</button>
+        <button class="pill active" data-type="VIEW_LABEL" type="button">Views</button>
+        <button class="pill active" data-type="SECTION_LINE" type="button">Sections</button>
+        <button class="pill active" data-type="BALLOON" type="button">Balloons</button>
+        <button class="pill active" data-type="BOM_ROW" type="button">BOM</button>
+        <button class="pill" data-type="NOTE" type="button">Notes</button>
+      </div>
+      <div class="pill-group">
+        <a class="pill amber" id="returnBreadcrumb" style="display:none;" href="#">← Return</a>
+        <button class="pill" id="fitViewBtn" type="button">Fit Sheet</button>
+        <button class="pill" id="clearSelBtn" type="button">Reset Selection</button>
+      </div>
+    </div>
+
+    <div id="viewport">
+      <div id="stageTransform">
+        <img id="sheetImg"
+             src="{{ url_for('viewfinder.sheet_image', package_id=package.package_id, sheet_id=sheet.sheet_id) }}"
+             alt="Sheet {{ sheet.sheet_number }}"
+             draggable="false" />
+        <svg id="overlaySvg" viewBox="0 0 {{ sheet.width_px }} {{ sheet.height_px }}">
+          <g id="viewRegionsLayer"></g>
+          <g id="relationsLayer"></g>
+          <g id="entitiesLayer"></g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="floating-cross-dock" id="crossDock"></div>
+  </section>
+
+  <aside class="glass-card inspector-panel" id="inspectorPanel">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span class="badge" id="insBadge">Select an Entity</span>
+      <span class="badge" id="insTier">—</span>
+    </div>
+    <h2 id="insTitle" style="margin:10px 0 4px 0; font-size:1.05rem;">Engineering Inspector</h2>
+    <p id="insSub" style="margin:0; font-size:0.80rem; color:var(--text-muted);">
+      Click any bounding box on the drawing to inspect its ASME Y14.5 meaning, trace live relations, or edit via HITL.
+    </p>
+
+    <img id="insCropImg"
+         alt="Entity crop preview"
+         style="display:none; max-width:100%; max-height:175px; object-fit:contain; border-radius:10px; border:1px solid var(--glass-border); margin:10px 0; background:#ffffff;" />
+
+    <div class="meaning-card" id="insMeaningCard" style="display:none;">
+      <div class="lbl">Plain-English Engineering Meaning</div>
+      <div id="insMeaningText"></div>
+    </div>
+
+    <div id="insRelationsWrap" style="display:none; margin:12px 0;">
+      <div style="font-size:0.70rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">
+        Linked Intra-Sheet &amp; Cross-Page Relations
+      </div>
+      <div class="pill-group" id="insRelationPills"></div>
+    </div>
+
+    <form id="hitlForm" style="display:none; margin-top:14px; border-top:1px solid var(--glass-border); padding-top:12px;">
+      <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--c-amber); margin-bottom:8px;">
+        HITL Verification &amp; Override
+      </div>
+      <div class="field-group">
+        <label for="hitlRawText">Raw Text / Feature Control Frame</label>
+        <input id="hitlRawText" name="raw_text" type="text" />
+      </div>
+      <div class="field-group">
+        <label for="hitlEntityType">Entity Type</label>
+        <select id="hitlEntityType" name="entity_type">
+          <option value="DIMENSION">DIMENSION</option>
+          <option value="GD&T">GD&amp;T</option>
+          <option value="DATUM">DATUM</option>
+          <option value="VIEW_LABEL">VIEW_LABEL</option>
+          <option value="SECTION_LINE">SECTION_LINE</option>
+          <option value="BALLOON">BALLOON</option>
+          <option value="BOM_ROW">BOM_ROW</option>
+          <option value="NOTE">NOTE</option>
+          <option value="TITLE_FIELD">TITLE_FIELD</option>
+          <option value="SURFACE_FINISH">SURFACE_FINISH</option>
+          <option value="WELD_SYMBOL">WELD_SYMBOL</option>
+          <option value="THREAD_CALLOUT">THREAD_CALLOUT</option>
+          <option value="CHAMFER_FILLET">CHAMFER_FILLET</option>
+          <option value="TAG_CALLOUT">TAG_CALLOUT</option>
+        </select>
+      </div>
+      <div class="field-row">
+        <div class="field-group">
+          <label for="hitlNominal">Nominal</label>
+          <input id="hitlNominal" name="nominal" type="number" step="any" />
+        </div>
+        <div class="field-group">
+          <label for="hitlUpper">Upper Tol</label>
+          <input id="hitlUpper" name="upper_tol" type="number" step="any" />
+        </div>
+        <div class="field-group">
+          <label for="hitlLower">Lower Tol</label>
+          <input id="hitlLower" name="lower_tol" type="number" step="any" />
+        </div>
+      </div>
+      <div class="pill-group">
+        <button class="pill primary" type="submit">✓ Save HITL Override</button>
+        <button class="pill" id="hitlRejectBtn" type="button"
+                style="border-color: var(--c-rose); color: var(--c-rose);">✕ Reject / Suppress</button>
+        <span id="hitlStatus" style="font-size:0.76rem; color:var(--c-emerald);"></span>
+      </div>
+    </form>
+
+    <div id="evalBanner" style="display:none; margin-top:12px; padding:10px; border-radius:10px; background:var(--glass-card); border:1px solid var(--glass-border); font-size:0.78rem;"></div>
+
+    <div id="flagsSection" style="margin-top:16px; border-top:1px solid var(--glass-border); padding-top:12px;">
+      <div style="font-size:0.70rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">
+        Sheet &amp; Package Audit Flags
+      </div>
+      <div id="flagsList" style="font-size:0.79rem; color:var(--text-secondary);"></div>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/viewfinder.js') }}"></script>
+{% endblock %}

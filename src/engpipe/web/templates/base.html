@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  {% block head %}{% endblock %}
+  <title>{% block title %}EngPipe — Liquid Glass Viewfinder{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/liquid_glass.css') }}" />
+  <script>
+    (function () {
+      const saved = localStorage.getItem("engpipe_theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <header class="glass-bar">
+    <div class="brand">
+      <h1>{% block header_title %}Engineering Drawing Extraction &amp; Relation Viewfinder{% endblock %}</h1>
+      <p>{% block header_subtitle %}Air-Gapped CPU Pipeline • Native-DPI Hybrid Tiling • Spatial-Semantic Graph{% endblock %}</p>
+    </div>
+    <div class="pill-group">
+      {% block header_actions %}{% endblock %}
+      <a class="pill" href="{{ url_for('viewfinder.index') }}">Packages</a>
+      <button class="pill" id="themeToggleBtn" type="button">Light Matte</button>
+    </div>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script>
+    (function () {
+      const btn = document.getElementById("themeToggleBtn");
+      function syncLabel() {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        btn.textContent = cur === "dark" ? "Light Matte" : "Dark Matte";
+      }
+      btn.addEventListener("click", function () {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        const next = cur === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        localStorage.setItem("engpipe_theme", next);
+        syncLabel();
+      });
+      syncLabel();
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

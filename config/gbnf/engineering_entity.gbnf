@@ -1,0 +1,8 @@
+root            ::= "[" ws (entity ("," ws entity)*)? ws "]"
+entity          ::= "{" ws "\"entity_type\":" ws entity-type "," ws "\"raw_text\":" ws string "," ws "\"raw_symbol_tokens\":" ws string-array "," ws "\"nominal\":" ws nullable-number "," ws "\"upper_tol\":" ws nullable-number "," ws "\"lower_tol\":" ws nullable-number "," ws "\"datum_refs\":" ws string-array "," ws "\"confidence\":" ws number ws "}"
+entity-type     ::= "\"GD&T\"" | "\"DIMENSION\"" | "\"DATUM\"" | "\"NOTE\"" | "\"BOM_ROW\"" | "\"BALLOON\"" | "\"TITLE_FIELD\"" | "\"VIEW_LABEL\"" | "\"SECTION_LINE\""
+string-array    ::= "[" ws (string ("," ws string)*)? ws "]"
+nullable-number ::= number | "null"
+string          ::= "\"" ([^"\\] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F]))* "\""
+number          ::= "-"? ([0-9] | [1-9][0-9]*) ("." [0-9]+)?
+ws              ::= [ \t\n]*

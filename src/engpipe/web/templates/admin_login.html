@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block head %}
+<meta name="robots" content="noindex, nofollow" />
+{% endblock %}
+{% block title %}EngPipe — Admin Authentication{% endblock %}
+
+{% block header_title %}Restricted Administration Vault{% endblock %}
+{% block header_subtitle %}Authentication Required{% endblock %}
+
+{% block content %}
+<section class="glass-card" style="max-width:440px; margin:48px auto;">
+  {% if configured %}
+  <h2 style="margin:0 0 8px 0; font-size:1.05rem;">Admin Sign In</h2>
+  <p style="margin:0 0 14px 0; font-size:0.82rem; color:var(--text-secondary);">
+    Enter the operator password to manage VLM endpoints and runtime settings.
+  </p>
+  <form id="adminAuthForm" data-endpoint="/api/v1/admin/auth/login">
+    <div class="field-group">
+      <label for="adminPasswordInput">Password</label>
+      <input id="adminPasswordInput" name="password" type="password" autocomplete="current-password" required minlength="8" />
+    </div>
+    <div class="pill-group" style="margin-top:12px;">
+      <button class="pill primary" type="submit">Unlock Console</button>
+      <span id="adminAuthMsg" style="font-size:0.80rem; color:var(--c-rose);"></span>
+    </div>
+  </form>
+  {% else %}
+  <h2 style="margin:0 0 8px 0; font-size:1.05rem;">Initial Admin Password Setup</h2>
+  {% if is_loopback %}
+  <p style="margin:0 0 14px 0; font-size:0.82rem; color:var(--text-secondary);">
+    Create an initial operator password (minimum 8 characters) from localhost.
+  </p>
+  <form id="adminAuthForm" data-endpoint="/api/v1/admin/auth/setup">
+    <div class="field-group">
+      <label for="adminPasswordInput">New Password</label>
+      <input id="adminPasswordInput" name="password" type="password" autocomplete="new-password" required minlength="8" />
+    </div>
+    <div class="pill-group" style="margin-top:12px;">
+      <button class="pill primary" type="submit">Set Password &amp; Continue</button>
+      <span id="adminAuthMsg" style="font-size:0.80rem; color:var(--c-rose);"></span>
+    </div>
+  </form>
+  {% else %}
+  <p style="margin:0; font-size:0.84rem; color:var(--c-amber);">
+    Initial admin setup is restricted to loopback (127.0.0.1) or via <code>ENG_TILER_ADMIN_PASSWORD</code>.
+  </p>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("adminAuthForm");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = document.getElementById("adminPasswordInput").value;
+      const msg = document.getElementById("adminAuthMsg");
+      msg.textContent = "";
+      try {
+        const resp = await fetch(form.dataset.endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pw }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok) {
+          window.location.reload();
+        } else {
+          msg.textContent = data.error || "Authentication failed.";
+        }
+      } catch (_) {
+        msg.textContent = "Network error communicating with server.";
+      }
+    });
+  })();
+</script>
+{% endblock %}
