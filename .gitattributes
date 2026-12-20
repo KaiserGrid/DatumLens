@@ -1,0 +1,17 @@
+* text=auto
+
+# Windows batch launchers must keep CRLF line endings
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Source, config, web, and docs use LF
+*.py text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.gbnf text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf

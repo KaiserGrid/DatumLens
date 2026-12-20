@@ -1,0 +1,73 @@
+# ---------------------------------------------------------------------------
+# Large Portable Runtimes, Binaries & Downloaded Models (air-gapped bundle)
+# ---------------------------------------------------------------------------
+bin/
+models/
+runtime/
+.venv/
+*.gguf
+*.onnx
+*.safetensors
+*.pt
+*.pth
+
+# ---------------------------------------------------------------------------
+# Local Databases, Checkpoints, Uploads & Generated Outputs
+# ---------------------------------------------------------------------------
+workspace/
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*-wal
+*-shm
+*-journal
+*.tmp
+*.tmp.xlsx
+*.log
+
+# ---------------------------------------------------------------------------
+# Secrets & Local Environment
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---------------------------------------------------------------------------
+# Python / Build / Test Caches
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Internal Handover & Reference Files (do not commit)
+# ---------------------------------------------------------------------------
+agent_handover_*.md
+lfm_pipeline_animated_flow_adaptive_hybrid_tiling.html
+
+# ---------------------------------------------------------------------------
+# Archives, IDE & OS Files
+# ---------------------------------------------------------------------------
+*.zip
+*.7z
+*.tar.gz
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
